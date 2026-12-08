@@ -1,5 +1,7 @@
 # 🚀 Dell Spark Local AI Setup Guide
 
+![Dell-Spark-Local-AI-Architecture-cloudflare-banner](Dell-Spark-Local-AI-Architecture-cloudflare-banner.png)
+
 Welcome to the complete step-by-step guide for setting up and running multiple open-weight AI models locally on your **Dell Spark** workstation (Dell Pro Max with GB10 / NVIDIA RTX Spark).
 
 Leveraging the **128 GB** of unified memory (or **256 GB** when linking two units) and Blackwell architecture, this guide takes you from unboxing your machine to hosting a private, multi-model AI server with a ChatGPT-style web interface, enterprise Microsoft Entra ID SSO via Cloudflare Tunnel, and native smartphone access.
