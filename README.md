@@ -1,10 +1,10 @@
 # 🚀 Dell Spark Local AI Setup Guide
 
-![Dell-Spark-Local-AI-Architecture-banner](Dell-Spark-Local-AI-Architecture-banner.png)
-
 Welcome to the complete step-by-step guide for setting up and running multiple open-weight AI models locally on your **Dell Spark** workstation (Dell Pro Max with GB10 / NVIDIA RTX Spark).
 
-Leveraging the **128 GB** of unified memory (or **256 GB** when linking two units) and Blackwell architecture, this guide takes you from unboxing your machine to hosting a private, multi-model AI server with a ChatGPT-style web interface, enterprise Microsoft Entra ID SSO, and native smartphone access.
+Leveraging the **128 GB** of unified memory (or **256 GB** when linking two units) and Blackwell architecture, this guide takes you from unboxing your machine to hosting a private, multi-model AI server with a ChatGPT-style web interface, enterprise Microsoft Entra ID SSO via Cloudflare Tunnel, and native smartphone access.
+
+---
 
 ## 📑 Index
 
@@ -19,6 +19,9 @@ Leveraging the **128 GB** of unified memory (or **256 GB** when linking two unit
 6. [Installing a Web UI (Open WebUI)](#6-installing-a-web-ui-open-webui)
 7. [Connecting Two Dell Sparks (Dual-Node Clustering)](#7-connecting-two-dell-sparks-dual-node-clustering)
 8. [Connecting Open WebUI to Microsoft Entra ID (SSO)](#8-connecting-open-webui-to-microsoft-entra-id-sso)
+   * [Part A: Exposing Local Open WebUI via Cloudflare Tunnel (`cloudflared`) on Ubuntu 24.04](#part-a-exposing-local-open-webui-via-cloudflare-tunnel-cloudflared-on-ubuntu-2404)
+   * [Part B: Registering the App in Microsoft Entra ID](#part-b-registering-the-app-in-microsoft-entra-id)
+   * [Part C: Updating the Open WebUI Docker Container](#part-c-updating-the-open-webui-docker-container)
 9. [Connecting the Open MobileUI App (iOS & Android)](#9-connecting-the-open-mobileui-app-ios--android)
 10. [Managing & Switching Models](#10-managing--switching-models)
 11. [Troubleshooting & Performance Tips](#11-troubleshooting--performance-tips)
@@ -30,7 +33,7 @@ Leveraging the **128 GB** of unified memory (or **256 GB** when linking two unit
 Before getting started, verify your environment:
 
 * **Hardware:** Dell Spark Workstation (e.g., Dell Pro Max with GB10 / RTX Spark, 128 GB Unified Memory).
-* **Operating System:** NVIDIA DGX OS (Ubuntu 24.04 LTS ARM64/x86_64) or Windows 11 Pro with WSL2 enabled. *(Note: This guide assumes the factory-installed **NVIDIA DGX OS / Ubuntu** environment, which provides optimal CUDA and Blackwell tensor core performance).*
+* **Operating System:** NVIDIA DGX OS (Ubuntu 24.04 LTS ARM64/x86_64) or Windows 11 Pro with WSL2 enabled. *(Note: This guide assumes the factory-installed **NVIDIA DGX OS / Ubuntu 24.04** environment, which provides optimal CUDA and Blackwell tensor core performance).*
 * **Peripherals (for initial setup):** Monitor (HDMI/DisplayPort), USB keyboard, USB mouse, and an Ethernet cable (recommended for fast model downloads).
 * *(Optional for Dual-Spark Setup)*: A direct-attach **QSFP28 / QSFP56 (100GbE / 200GbE) DAC cable** to link two Dell Spark units via their integrated ConnectX-7 NICs.
 
@@ -45,7 +48,7 @@ Before getting started, verify your environment:
    * Connect an Ethernet cable to the RJ45 port (or prepare your Wi-Fi credentials).
 3. **Power On:** Connect the power cable to the rear power input, plug it into a wall outlet, and press the front power button.
 4. **First-Boot OS Wizard:**
-   * Follow the on-screen **NVIDIA DGX OS / Ubuntu** setup prompts.
+   * Follow the on-screen **NVIDIA DGX OS / Ubuntu 24.04** setup prompts.
    * Select your language, keyboard layout, and time zone.
    * Connect to your network.
    * Create your administrator username and strong password.
@@ -61,12 +64,14 @@ Once you reach the desktop, open the **Terminal** (`Ctrl + Alt + T`) and ensure 
    ```bash
    sudo apt update && sudo apt upgrade -y
    ```
+
 2. **Verify your GPU and Unified Memory:**
    Run the NVIDIA System Management Interface to confirm your Spark GPU is recognized:
    ```bash
    nvidia-smi
    ```
    *You should see your NVIDIA GB10 / RTX Spark GPU listed along with CUDA version details.*
+
 3. **Install essential utilities:**
    ```bash
    sudo apt install -y curl git pciutils lshw
@@ -82,10 +87,12 @@ Once you reach the desktop, open the **Terminal** (`Ctrl + Alt + T`) and ensure 
    ```bash
    curl -fsSL https://ollama.com/install.sh | sh
    ```
+
 2. **Verify the installation:**
    ```bash
    ollama --version
    ```
+
 3. **Optimize Ollama for 128 GB Unified Memory (Optional but Recommended):**
    By default, Ollama unloads models after 5 minutes and loads one at a time. Because your Dell Spark has 128 GB of unified memory, you can keep multiple large models loaded in memory at once!
 
@@ -93,6 +100,7 @@ Once you reach the desktop, open the **Terminal** (`Ctrl + Alt + T`) and ensure 
    ```bash
    sudo systemctl edit ollama.service
    ```
+
    Add the following lines under `[Service]` to allow up to 3 models in memory simultaneously and enable Flash Attention:
    ```ini
    [Service]
@@ -100,6 +108,7 @@ Once you reach the desktop, open the **Terminal** (`Ctrl + Alt + T`) and ensure 
    Environment="OLLAMA_FLASH_ATTENTION=1"
    Environment="OLLAMA_KEEP_ALIVE=24h"
    ```
+
    Save (`Ctrl + O`, `Enter`) and exit (`Ctrl + X`), then reload Ollama:
    ```bash
    sudo systemctl daemon-reload
@@ -150,6 +159,7 @@ While you can chat with your models in the terminal, **Open WebUI** gives you a 
    sudo usermod -aG docker $USER
    newgrp docker
    ```
+
 2. **Launch Open WebUI connected to your local Ollama instance:**
    ```bash
    docker run -d \
@@ -160,6 +170,7 @@ While you can chat with your models in the terminal, **Open WebUI** gives you a 
      --restart always \
      ghcr.io/open-webui/open-webui:main
    ```
+
 3. **Access your Local AI Portal:**
    Open your browser and navigate to:
    ```text
@@ -186,11 +197,13 @@ Identify the high-speed ConnectX network interface name (usually `enp1s0f0np0` o
   sudo nmcli con add type ethernet ifname <QSFP_INTERFACE> con-name spark-link ip4 10.10.10.1/24
   sudo nmcli con up spark-link
   ```
+
 * **On Spark Node 2 (Worker):**
   ```bash
   sudo nmcli con add type ethernet ifname <QSFP_INTERFACE> con-name spark-link ip4 10.10.10.2/24
   sudo nmcli con up spark-link
   ```
+
 * **Test the high-speed link from Node 1:**
   ```bash
   ping -c 4 10.10.10.2
@@ -204,6 +217,7 @@ Distributed inference engines require Node 1 to launch processes on Node 2 witho
    ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
    ssh-copy-id <username>@10.10.10.2
    ```
+
 2. **Verify passwordless login:**
    ```bash
    ssh <username>@10.10.10.2 hostname
@@ -243,9 +257,74 @@ To split a single massive model (like **DeepSeek-V3 / R1 671B quantized** or **L
 
 If you are deploying your Dell Spark for a team or organization, you can integrate **Microsoft Entra ID (formerly Azure AD)** so users can log in seamlessly with their Microsoft 365 accounts and MFA.
 
-> **Prerequisite:** Microsoft Entra ID requires an **HTTPS** redirect URI (e.g., `https://spark-ai.yourdomain.com`). Place Open WebUI behind a reverse proxy such as **Nginx**, **Caddy**, or **Cloudflare Tunnel** before configuring Entra ID.
+> **Why an HTTPS Endpoint Is Required:** Microsoft Entra ID strictly rejects plain `http://` redirect URIs on local VLAN IP addresses (such as `http://192.168.1.50:8080`). If your Dell Spark runs on an internal VLAN with **outbound internet access** and no public IP, inbound port forwarding, or local TLS certificate, **Cloudflare Tunnel (`cloudflared`)** solves this cleanly by creating an outbound-only encrypted tunnel to Cloudflare's edge and providing a browser-trusted `https://` domain.
 
-### Step 1: Register an Application in Microsoft Entra Admin Center
+---
+
+### Part A: Exposing Local Open WebUI via Cloudflare Tunnel (`cloudflared`) on Ubuntu 24.04
+
+#### Prerequisites for Part A
+* A Cloudflare account with a domain whose DNS is managed by Cloudflare.
+* Outbound internet access on TCP `443` and TCP/UDP `7844` from your Ubuntu 24.04 server.
+* Open WebUI running locally on port `8080`.
+
+#### Step 1: Verify Open WebUI Responds Locally
+Run on your Ubuntu 24.04 server to confirm Open WebUI is reachable locally:
+```bash
+curl -I http://127.0.0.1:8080
+```
+*Verification:* Returns `HTTP/1.1 200 OK` (or a redirect to `/auth`).
+
+#### Step 2: Add the Official Cloudflare APT Repository on Ubuntu 24.04
+Install the repository signing key and add Cloudflare's `any main` suite (recommended by Cloudflare for Ubuntu 24.04 Noble):
+```bash
+sudo mkdir -p --mode=0755 /usr/share/keyrings
+curl -fsSL https://pkg.cloudflare.com/cloudflare-public-v2.gpg | sudo tee /usr/share/keyrings/cloudflare-public-v2.gpg >/dev/null
+
+echo "deb [signed-by=/usr/share/keyrings/cloudflare-public-v2.gpg] https://pkg.cloudflare.com/cloudflared any main" | sudo tee /etc/apt/sources.list.d/cloudflared.list
+
+sudo apt update
+apt-cache policy cloudflared
+```
+*Verification:* `apt-cache policy cloudflared` displays an installation candidate from `https://pkg.cloudflare.com/cloudflared`.
+
+#### Step 3: Install `cloudflared`
+```bash
+sudo apt install -y cloudflared
+cloudflared --version
+```
+*Verification:* Prints the installed `cloudflared` version string without errors.
+
+#### Step 4: Create the Tunnel in Cloudflare Zero Trust
+1. Log in to the [Cloudflare Zero Trust Dashboard](https://one.dash.cloudflare.com).
+2. Navigate to **Networks → Tunnels** (or **Access → Tunnels**) and click **Create a tunnel**.
+3. Select **Cloudflared** as the connector type, name your tunnel (e.g., `dell-spark-internal`), and click **Save tunnel**.
+4. Under **Choose your environment**, select **Debian** and your CPU architecture (`amd64` or `arm64` — verify on your server with `dpkg --print-architecture`).
+5. Copy the installation command containing your tunnel token (it looks like `sudo cloudflared service install <YOUR_TUNNEL_TOKEN>`).
+
+#### Step 5: Install and Enable the `cloudflared` Systemd Service
+Run the token install command from Step 4 on your Ubuntu 24.04 server:
+```bash
+sudo cloudflared service install <YOUR_TUNNEL_TOKEN>
+sudo systemctl enable --now cloudflared
+sudo systemctl status cloudflared --no-pager
+```
+*Verification:* The service status reports `active (running)` and the connector status in the Cloudflare Zero Trust dashboard turns **Healthy**.
+
+#### Step 6: Map Your HTTPS Hostname to Local Open WebUI
+1. In the Cloudflare dashboard under your tunnel's **Public Hostname** tab, click **Add a public hostname**:
+   * **Subdomain:** `spark-ai`
+   * **Domain:** `yourdomain.com` *(creates `https://spark-ai.yourdomain.com`)*
+   * **Service Type:** `HTTP`
+   * **URL:** `127.0.0.1:8080`
+2. Click **Save hostname**. Cloudflare automatically creates the proxied DNS CNAME record.
+3. *(Recommended)* In **Zero Trust → Access → Applications**, optionally restrict access by corporate/home IP ranges so only authorized networks can reach the tunnel URL.
+4. Open `https://spark-ai.yourdomain.com` in a browser and verify Open WebUI loads over valid HTTPS before proceeding to Entra ID.
+
+---
+
+### Part B: Registering the App in Microsoft Entra ID
+
 1. Sign in to the [Microsoft Entra Admin Center](https://entra.microsoft.com).
 2. Navigate to **Identity → Applications → App registrations** and click **+ New registration**.
 3. Configure the registration:
@@ -259,16 +338,16 @@ If you are deploying your Dell Spark for a team or organization, you can integra
 5. On the **Overview** page, copy and save:
    * **Application (client) ID**
    * **Directory (tenant) ID**
-
-### Step 2: Create a Client Secret & Configure Token Claims
-1. In your app registration, go to **Certificates & secrets → Client secrets → + New client secret**.
-2. Add a description, choose an expiration period, and click **Add**. **Copy the secret `Value` immediately** (it will not be shown again).
-3. Go to **Token configuration → + Add optional claim**:
+6. Go to **Certificates & secrets → Client secrets → + New client secret**, create a secret, and **copy the secret `Value` immediately** (it will not be shown again).
+7. Go to **Token configuration → + Add optional claim**:
    * Select **ID** token type, check **`email`**, and click **Add** (grant Microsoft Graph permission if prompted). *Open WebUI requires the `email` claim to match and create user profiles.*
-4. Go to **API permissions** and verify that `User.Read`, `openid`, `profile`, and `email` (Microsoft Graph Delegated) are present.
+8. Go to **API permissions** and verify that `User.Read`, `openid`, `profile`, and `email` (Microsoft Graph Delegated) are present.
 
-### Step 3: Update the Open WebUI Docker Container
-Stop and remove your existing Open WebUI container (your chat history and database remain safe inside the `open-webui` Docker volume), then relaunch it with your Entra ID environment variables:
+---
+
+### Part C: Updating the Open WebUI Docker Container
+
+Stop and remove your existing Open WebUI container (your chat history and database remain safe inside the `open-webui` Docker volume), then relaunch it with your HTTPS domain and Entra ID environment variables:
 
 ```bash
 docker stop open-webui && docker rm open-webui
@@ -291,7 +370,7 @@ docker run -d \
   ghcr.io/open-webui/open-webui:main
 ```
 
-*Tip:* Once you have verified Entra ID login works, you can set `-e ENABLE_LOGIN_FORM="false"` to enforce Microsoft SSO exclusively while keeping your initial admin account linked by email.
+*Tip:* Open `https://spark-ai.yourdomain.com` in an incognito browser window and click **Continue with Microsoft** to verify SSO login. Once verified, you can set `-e ENABLE_LOGIN_FORM="false"` to enforce Microsoft SSO exclusively while keeping your initial admin account linked by email.
 
 ---
 
@@ -300,10 +379,10 @@ docker run -d \
 You can chat with the AI models running on your Dell Spark from your smartphone using **Open MobileUI**, a free, open-source native client built specifically for Open WebUI (supporting voice mode, camera/photo uploads, reasoning collapse, and Microsoft SSO).
 
 ### Step 1: Ensure Network Reachability from Your Phone
-Your smartphone needs a network path to your Dell Spark's Open WebUI port (`8080`) or HTTPS domain:
-
-* **Local Wi-Fi Only:** Ensure your phone is on the same Wi-Fi/LAN as your Dell Spark and use `http://<DELL_SPARK_LOCAL_IP>:8080` (find your IP with `hostname -I`).
-* **Remote Access (Recommended):** Use **Tailscale** (`curl -fsSL https://tailscale.com/install.sh | sh` on your Dell Spark + Tailscale app on your phone) or your HTTPS reverse proxy URL (`https://spark-ai.yourdomain.com`) so you can securely access your models from anywhere without opening router ports.
+Your smartphone needs a network path to your Dell Spark's Open WebUI server:
+* **Cloudflare Tunnel HTTPS Domain (Recommended — Works Anywhere + Supports Entra ID SSO):** Use `https://spark-ai.yourdomain.com` from Part A above.
+* **Local Wi-Fi Only (Local Login):** Ensure your phone is on the same Wi-Fi/LAN as your Dell Spark and use `http://<DELL_SPARK_LOCAL_IP>:8080` (find your IP with `hostname -I`).
+* **Private VPN Overlay:** Use **Tailscale** (`curl -fsSL https://tailscale.com/install.sh | sh` on your Dell Spark + Tailscale app on your phone) and connect via `http://100.x.y.z:8080`.
 
 ### Step 2: Install Open MobileUI on iOS or Android
 * **iOS (iPhone / iPad):** Open the **Apple App Store**, search for **Open MobileUI** (published by Ronas IT), and tap **Get**.
@@ -312,9 +391,9 @@ Your smartphone needs a network path to your Dell Spark's Open WebUI port (`8080
 ### Step 3: Connect the App to Your Dell Spark
 1. Launch **Open MobileUI** on your smartphone.
 2. On the server connection screen, enter your Dell Spark's Open WebUI address:
+   * HTTPS / Cloudflare Tunnel example: `https://spark-ai.yourdomain.com`
    * Local LAN example: `http://192.168.1.50:8080`
    * Tailscale IP example: `http://100.x.y.z:8080`
-   * HTTPS domain example: `https://spark-ai.yourdomain.com`
 3. Tap **Connect**.
 4. **Sign In:**
    * If using **Microsoft Entra ID**, tap **Continue with Microsoft** to authenticate via SSO (including Microsoft Authenticator MFA).
@@ -331,15 +410,18 @@ Use these everyday terminal commands to manage your local AI library:
   ```bash
   ollama list
   ```
+
 * **See which models are currently loaded in memory:**
   ```bash
   ollama ps
   ```
+
 * **Chat with a model directly in the terminal:**
   ```bash
   ollama run qwen3-coder:30b
   ```
   *(Type `/bye` to exit the terminal chat).*
+
 * **Remove a model to free up SSD space:**
   ```bash
   ollama rm <model-name>
@@ -351,5 +433,11 @@ Use these everyday terminal commands to manage your local AI library:
 
 * **Monitor Unified Memory Usage:** Run `watch -n 1 nvidia-smi` or `htop` in a separate terminal tab while prompting to observe memory allocation and GPU utilization.
 * **Verify High-Speed Link Speed (Dual-Spark):** Run `ethtool <QSFP_INTERFACE> | grep Speed` to verify your DAC cable is negotiating at full `100000Mb/s` or `200000Mb/s`.
+* **Cloudflare Tunnel Connection Issues:** Check daemon logs with `sudo journalctl -u cloudflared -n 50 --no-pager` and verify your VLAN firewall permits outbound TCP `443` and TCP/UDP `7844`.
+* **Updating `cloudflared` on Ubuntu 24.04:** Because `cloudflared` is installed via APT, update it with standard system updates rather than `cloudflared update`:
+  ```bash
+  sudo apt update && sudo apt install --only-upgrade cloudflared
+  sudo systemctl restart cloudflared
+  ```
 * **Entra ID `email` Claim Missing:** If SSO login fails with an email error, double-check that the user's **Mail** field is populated in Entra ID → Users and that the optional `email` ID token claim is enabled in your App Registration.
 * **Thermal Management:** During sustained 70B+ model inference, keep the workstation(s) in a cool room and avoid stacking objects on top of the aluminum chassis.
